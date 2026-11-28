@@ -120,6 +120,8 @@ fn unit(s: &str) -> Option<&'static str> {
         "m" => "Meter",
         "cm" => "Zentimeter",
         "mm" => "Millimeter",
+        "m³" | "m3" | "Kubikmeter" => "Kubikmeter",
+        "l" | "L" | "Liter" => "Liter",
         "Prozent" => "Prozent",
         "Grad" => "Grad",
         "Celsius" => "Celsius",
@@ -200,9 +202,16 @@ fn say_number(negative: bool, n: u64, fraction: Option<&str>, units: Option<&str
     );
     if let Some(f) = fraction {
         output.push_str(" Komma");
-        for c in f.bytes() {
+        // Water quantities use the grouped fractional reading; preserve leading
+        // zeros and the established digit-by-digit reading of all other units.
+        if matches!(units, Some("Kubikmeter" | "Liter")) && !f.starts_with('0') {
             output.push(' ');
-            output.push_str(small((c - b'0') as u64));
+            output.push_str(&cardinal(f.parse().unwrap()));
+        } else {
+            for c in f.bytes() {
+                output.push(' ');
+                output.push_str(small((c - b'0') as u64));
+            }
         }
     }
     if let Some(u) = units {
@@ -473,8 +482,8 @@ impl Normalizer {
                     let mut units = None;
                     // Attached symbols must match in full: F1/N100/IDs/URLs/files stay opaque.
                     for u in [
-                        "kWh", "Wh", "kW", "°C", "°F", "km", "cm", "mm", "EUR", "W", "V", "A", "m",
-                        "%", "€",
+                        "kWh", "Wh", "kW", "°C", "°F", "km", "cm", "mm", "m³", "m3", "EUR", "W", "V", "A", "m",
+                        "l", "L", "%", "€",
                     ] {
                         if let Some(n) = c.strip_suffix(u) {
                             if number(n).is_some() {
@@ -529,6 +538,82 @@ pub fn apply<'a>(text: &'a str, flag: bool, code: &str) -> Cow<'a, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn water_units_and_spacing() {
+        for (symbol, spoken) in [
+            ("m³", "Kubikmeter"),
+            ("m3", "Kubikmeter"),
+            ("l", "Liter"),
+            ("L", "Liter"),
+        ] {
+            for space in ["", " ", "\t", "\u{a0}", "\u{202f}"] {
+                for (quantity, words) in [
+                    ("1", "ein"),
+                    ("2", "zwei"),
+                    ("34,31", "vierunddreißig Komma einunddreißig"),
+                    ("651", "sechshunderteinundfünfzig"),
+                    ("0,5", "null Komma fünf"),
+                    ("1,5", "eins Komma fünf"),
+                    ("0,05", "null Komma null fünf"),
+                    ("1,05", "eins Komma null fünf"),
+                    ("-0,5", "minus null Komma fünf"),
+                    ("-1", "minus ein"),
+                    ("+1", "ein"),
+                ] {
+                    let input = format!("{quantity}{space}{symbol}");
+                    let expected = format!("{words} {spoken}");
+                    assert_eq!(apply(&input, true, "de"), expected, "{input}");
+                    assert_eq!(
+                        apply(&format!("({input}),"), true, "de"),
+                        format!("({expected}),")
+                    );
+                }
+            }
+        }
+        for (input, expected) in [
+            ("1 Kubikmeter", "ein Kubikmeter"),
+            ("1 Liter", "ein Liter"),
+            ("34,31 Kubikmeter", "vierunddreißig Komma einunddreißig Kubikmeter"),
+            ("651 Liter", "sechshunderteinundfünfzig Liter"),
+        ] {
+            assert_eq!(apply(input, true, "de"), expected);
+        }
+        assert_eq!(apply("1 L 1 m³", false, "de"), "1 L 1 m³");
+        assert_eq!(apply("1 L 1 m³", true, "en"), "1 L 1 m³");
+        assert_eq!(apply("1 L", true, "de-DE"), "ein Liter");
+    }
+    #[test]
+    fn water_units_preserve_technical_tokens() {
+        for text in [
+            "l L links Lampen Liter Modell m3 BMW M3",
+            "Modell 651L", "Modell ist 651 L", "Modell 1m3",
+            "ID 651l", "ID 34,31m3", "Kennung 1m³", "Version 1m3",
+            "Datei 651L", "Code 1L", "Port 651L",
+            "https://example.org/651L", "https://example.org/34,31m3",
+            "http://203.0.113.42:8881/m3", "203.0.113.42",
+            "651L.json 1m3.wav 651.l", "sensor.651L sensor.m3_1",
+            "v1.2.3 1.2.3m3 34.31m3", "F1 M5 N100",
+            "123m3sensor 123Lx 123Lm3 123m3_4", "1m³x 651LL 1L/2L",
+        ] {
+            assert_eq!(apply(text, true, "de"), text, "{text}");
+        }
+    }
+    #[test]
+    fn existing_units_keep_decimal_reading() {
+        for (symbol, spoken) in [
+            ("°C", "Grad Celsius"), ("%", "Prozent"), ("W", "Watt"),
+            ("kW", "Kilowatt"), ("Wh", "Wattstunden"), ("kWh", "Kilowattstunden"),
+            ("V", "Volt"), ("A", "Ampere"), ("km", "Kilometer"),
+            ("m", "Meter"), ("cm", "Zentimeter"), ("mm", "Millimeter"),
+        ] {
+            for space in ["", " "] {
+                assert_eq!(
+                    apply(&format!("34,31{space}{symbol}"), true, "de"),
+                    format!("vierunddreißig Komma drei eins {spoken}")
+                );
+            }
+        }
+    }
     #[test]
     fn sensor_rules() {
         for (input, want) in [
@@ -668,6 +753,7 @@ mod tests {
         for text in [
             "Guten Morgen. Es sind 21,5 °C. Um 18:30 Uhr kosten 12,4 kWh 49,99 €. Dr. Müller kommt am 04.10.2026 und am 1. Oktober.",
             "Port 8881. URL http://203.0.113.42:8881 und N100 bleiben erhalten.",
+            "Der Wasserverbrauch beträgt 34,31 m³. Heute wurden 651 L Wasser verbraucht. 1m3 und 0,5l bleiben neben Modell 651L sowie https://example.org/1m3 korrekt.",
         ] {
             let expected = apply(text, true, "de");
             let mut n = Normalizer::new(true, "de");

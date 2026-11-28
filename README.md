@@ -198,6 +198,8 @@ When `TTS_GERMAN_NORMALIZATION=true`, normalization runs before segmentation and
 - Euro / Cent
 - W, kW, Wh, kWh, V, A
 - km, m, cm, mm
+- m³ / m3 → Kubikmeter
+- l / L → Liter
 
 Examples:
 
