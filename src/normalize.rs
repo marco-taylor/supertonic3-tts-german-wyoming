@@ -202,16 +202,9 @@ fn say_number(negative: bool, n: u64, fraction: Option<&str>, units: Option<&str
     );
     if let Some(f) = fraction {
         output.push_str(" Komma");
-        // Water quantities use the grouped fractional reading; preserve leading
-        // zeros and the established digit-by-digit reading of all other units.
-        if matches!(units, Some("Kubikmeter" | "Liter")) && !f.starts_with('0') {
+        for c in f.bytes() {
             output.push(' ');
-            output.push_str(&cardinal(f.parse().unwrap()));
-        } else {
-            for c in f.bytes() {
-                output.push(' ');
-                output.push_str(small((c - b'0') as u64));
-            }
+            output.push_str(small((c - b'0') as u64));
         }
     }
     if let Some(u) = units {
@@ -550,7 +543,14 @@ mod tests {
                 for (quantity, words) in [
                     ("1", "ein"),
                     ("2", "zwei"),
-                    ("34,31", "vierunddreißig Komma einunddreißig"),
+                    ("34,31", "vierunddreißig Komma drei eins"),
+                    ("2,45", "zwei Komma vier fünf"),
+                    ("2,05", "zwei Komma null fünf"),
+                    ("2,01", "zwei Komma null eins"),
+                    ("10,001", "zehn Komma null null eins"),
+                    ("1,0", "eins Komma null"),
+                    ("1,00", "eins Komma null null"),
+                    ("-2,45", "minus zwei Komma vier fünf"),
                     ("651", "sechshunderteinundfünfzig"),
                     ("0,5", "null Komma fünf"),
                     ("1,5", "eins Komma fünf"),
@@ -573,7 +573,8 @@ mod tests {
         for (input, expected) in [
             ("1 Kubikmeter", "ein Kubikmeter"),
             ("1 Liter", "ein Liter"),
-            ("34,31 Kubikmeter", "vierunddreißig Komma einunddreißig Kubikmeter"),
+            ("34,31 Kubikmeter", "vierunddreißig Komma drei eins Kubikmeter"),
+            ("2,45 Liter", "zwei Komma vier fünf Liter"),
             ("651 Liter", "sechshunderteinundfünfzig Liter"),
         ] {
             assert_eq!(apply(input, true, "de"), expected);
@@ -600,6 +601,16 @@ mod tests {
     }
     #[test]
     fn existing_units_keep_decimal_reading() {
+        for (input, expected) in [
+            ("21,5 °C", "einundzwanzig Komma fünf Grad Celsius"),
+            ("49,99 €", "neunundvierzig Euro und neunundneunzig Cent"),
+            ("1,25 kWh", "eins Komma zwei fünf Kilowattstunden"),
+            ("12,05 V", "zwölf Komma null fünf Volt"),
+            ("1,5 km", "eins Komma fünf Kilometer"),
+            ("0,25 m", "null Komma zwei fünf Meter"),
+        ] {
+            assert_eq!(apply(input, true, "de"), expected, "{input}");
+        }
         for (symbol, spoken) in [
             ("°C", "Grad Celsius"), ("%", "Prozent"), ("W", "Watt"),
             ("kW", "Kilowatt"), ("Wh", "Wattstunden"), ("kWh", "Kilowattstunden"),
