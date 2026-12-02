@@ -97,6 +97,7 @@ The service also supports streamed text input, including Home Assistant's compat
 | Variable | Default | Description |
 |---|---|---|
 | `TTS_LANGUAGE` | `de` | Supertonic language code. German is the default; 31 languages are supported. German regional codes map to `de` |
+| `TTS_ADVERTISED_LANGUAGES` | unset | Comma-separated language codes advertised to Wyoming clients. Defaults to `TTS_LANGUAGE` when unset. Invalid or empty entries fail startup |
 | `TTS_VOICE` | `F1` | Default installed voice |
 | `TTS_SPEED` | `1.0` | Speech speed factor, finite values from 0.8 through 1.2 inclusive; invalid values fail startup |
 | `TTS_STEPS` | `5` | Integer inference steps, 5–12 inclusive, validated by the pinned supertonic3-tts 1.3.0 runtime |
@@ -158,6 +159,40 @@ This request uses F1, speed 0.9 and steps 5. A profile overrides only its specif
 Every profile uses the same speed range 0.8–1.2 and integer step range 5–12. Invalid profile JSON, unknown fields, invalid parameter values, unknown base voices, profile chains and names that shadow real voices fail startup. Profile definitions take effect after container recreation and Home Assistant's next voice discovery refresh. Profiles provide a finite set of configured choices; arbitrary per-call numeric values are not exposed by stock Home Assistant/Wyoming. Separate Wyoming instances with different defaults remain another compatible option.
 
 ### Language selection
+
+#### Multilingual Wyoming discovery
+
+By default, each voice advertises the language configured
+through `TTS_LANGUAGE`.
+
+For multilingual Home Assistant installations, the optional
+`TTS_ADVERTISED_LANGUAGES` variable allows multiple languages
+to be advertised independently of the default synthesis language.
+
+Example Docker Compose configuration for German and English:
+
+```yaml
+environment:
+  TTS_LANGUAGE: na
+  TTS_ADVERTISED_LANGUAGES: "de,en"
+  TTS_GERMAN_NORMALIZATION: "false"
+```
+
+All installed voices and configured voice profiles advertise
+both German and English in the Wyoming discovery response.
+
+The variable affects language advertisement only. It does not
+change the default inference language or per-request language
+selection. Surrounding whitespace is trimmed and duplicate
+codes are removed.
+
+When the variable is unset, the original single-language
+advertisement behavior is preserved.
+
+The configured list is also exposed as `advertised_languages`
+in the `/health` endpoint.
+
+#### Supported languages
 
 German (`de`) remains the default for this Home Assistant image, but `TTS_LANGUAGE` can be changed without rebuilding the container. Supertonic 3 supports 31 languages:
 

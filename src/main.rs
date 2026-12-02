@@ -38,11 +38,11 @@ struct App {
 }
 impl App {
     fn voices(&self) -> Vec<Value> {
-        self.voices.keys().map(|id|json!({"name":id,"description":format!("Supertonic 3 {id}"),"languages":[self.config.language],"installed":true,
+        self.voices.keys().map(|id|json!({"name":id,"description":format!("Supertonic 3 {id}"),"languages":self.config.advertised_languages,"installed":true,
             "attribution":{"name":"Supertone / voice file owner","url":"https://huggingface.co/Supertone/supertonic-3"},"version":"3"})).collect()
     }
     fn health(&self) -> Value {
-        json!({"status":"ok","engine":"supertonic3-tts","engine_version":"1.3.0","onnx_runtime_version":onnx_version(),"language":self.config.language,
+        json!({"status":"ok","engine":"supertonic3-tts","engine_version":"1.3.0","onnx_runtime_version":onnx_version(),"language":self.config.language,"advertised_languages":self.config.advertised_languages,
         "german_normalization":self.config.german_normalization,"default_voice":self.config.voice,"voices":self.voices.keys().collect::<Vec<_>>(),"model_loaded":true,
         "sample_rate":44100,"execution_provider":"CPUExecutionProvider","threads":self.config.threads,
         "steps":self.config.steps,"speed":self.config.speed,"voice_profiles":self.config.voice_profiles,"model_load_seconds":self.model_load_seconds,
