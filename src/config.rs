@@ -15,6 +15,7 @@ pub struct Config {
     pub optimized_datapath: bool,
     pub buffered_tcp: bool,
     pub language: String,
+    pub advertised_languages: Vec<String>,
     pub voice: String,
     pub speed: f32,
     pub steps: usize,
@@ -59,6 +60,7 @@ impl Config {
             optimized_datapath: parse("TTS_OPTIMIZED_DATAPATH", "true")?,
             buffered_tcp: parse("WYOMING_BUFFERED_TCP", "true")?,
             language: crate::normalize::language(&get("TTS_LANGUAGE", "de")).to_owned(),
+            advertised_languages: Vec::new(),
             voice: get("TTS_VOICE", "F1"),
             speed: parse("TTS_SPEED", "1.0")?,
             steps: parse("TTS_STEPS", "5")?,
@@ -73,6 +75,10 @@ impl Config {
             supertonic3_tts::is_valid_lang(&c.language),
             "unsupported language"
         );
+        c.advertised_languages = advertised_languages(
+            env::var("TTS_ADVERTISED_LANGUAGES").ok().as_deref(),
+            &c.language,
+        )?;
         c.synthesis_options()
             .validate()
             .context("invalid TTS_SPEED/TTS_STEPS")?;
@@ -119,6 +125,33 @@ impl Config {
     }
 }
 
+fn advertised_languages(
+    configured: Option<&str>,
+    default: &str,
+) -> Result<Vec<String>> {
+    let Some(configured) = configured else {
+        return Ok(vec![default.to_owned()]);
+    };
+
+    let mut languages = Vec::new();
+
+    for value in configured.split(',') {
+        let language = crate::normalize::language(value.trim());
+
+        ensure!(
+            !value.trim().is_empty()
+                && supertonic3_tts::is_valid_lang(language),
+            "invalid language in TTS_ADVERTISED_LANGUAGES: {value:?}"
+        );
+
+        if !languages.iter().any(|existing| existing == language) {
+            languages.push(language.to_owned());
+        }
+    }
+
+    Ok(languages)
+}
+
 fn prefill(short: Option<&str>, legacy: Option<&str>) -> Result<usize> {
     short
         .or(legacy)
@@ -129,6 +162,39 @@ fn prefill(short: Option<&str>, legacy: Option<&str>) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn advertised_languages_default() {
+        for language in ["de", "en", "na"] {
+            assert_eq!(
+                advertised_languages(None, language).unwrap(),
+                vec![language.to_owned()]
+            );
+        }
+    }
+
+    #[test]
+    fn advertised_languages_multilingual() {
+        assert_eq!(
+            advertised_languages(Some("de,en"), "na").unwrap(),
+            vec!["de", "en"]
+        );
+    }
+
+    #[test]
+    fn advertised_languages_whitespace_and_duplicates() {
+        assert_eq!(
+            advertised_languages(Some("de, en, de"), "na").unwrap(),
+            vec!["de", "en"]
+        );
+    }
+
+    #[test]
+    fn advertised_languages_invalid() {
+        for value in ["", "de,", ",en", "de,invalid"] {
+            assert!(advertised_languages(Some(value), "na").is_err());
+        }
+    }
+
     #[test]
     fn prefill_alias_precedence() {
         assert_eq!(prefill(Some("2000"), Some("3500")).unwrap(), 2000);
